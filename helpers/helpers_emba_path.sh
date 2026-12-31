@@ -1,4 +1,4 @@
-ls#!/bin/bash -p
+#!/bin/bash -p
 
 # EMBA - EMBEDDED LINUX ANALYZER
 #
