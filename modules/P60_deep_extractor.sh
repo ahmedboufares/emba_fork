@@ -96,9 +96,9 @@ P60_deep_extractor() {
     export FIRMWARE_PATH="${FIRMWARE_PATH_CP}"
 
     if [[ "${#ROOT_PATH[@]}" -gt 0 ]]; then
-      write_csv_log "FILES" "LINUX_PATH_COUNTER" "Root PATH detected"
       for lR_PATH in "${ROOT_PATH[@]}"; do
-        write_csv_log "${lFILES_EXT_COUNT}" "${lLINUX_PATH_COUNTER}" "${lR_PATH}"
+        local lLOG_ARRAY_OUT=("EMBA module name=P60_deep_extractor" "FILES=${#lFILES_EXT_ARR[@]}" "LINUX_PATH_COUNTER=${lLINUX_PATH_COUNTER}" "Root PATH detected=${lR_PATH}")
+        write_module_log_entry "both" "${lLOG_ARRAY_OUT[@]}"
       done
     fi
   fi
@@ -257,7 +257,23 @@ deeper_extractor_threader() {
     # EMBA usually uses unblob as default for the deep extractor
     if [[ "${DEEP_EXTRACTOR}" == "binwalk" ]]; then
       local lBINWALK_LOG_FILE="${LOG_PATH_MODULE}/binwalk-${lEXTRACTION_FILE_NAME}.log"
-      binwalker_matryoshka "${lFILE_TMP}" "${lFILE_TMP}_binwalk_extracted" "${lBINWALK_LOG_FILE}"
+      # the deep extractor uses the carve mode to recover as much data as
+      # possible from non Linux filesystems
+      binwalker_matryoshka "${lFILE_TMP}" "${lFILE_TMP}_binwalk_extracted" "${lBINWALK_LOG_FILE}" "carve"
+      carve_output_recovery "${lFILE_TMP}_binwalk_extracted" "${lBINWALK_LOG_FILE}"
+      # register the recovered blocks in the P99 backend so the next deep
+      # extraction round processes them
+      local lCARVE_LIST=""
+      local lCARVE_COUNT=0
+      lCARVE_LIST="${TMP_DIR}/p60_carve_recovered_${lFILE_MD5}.list"
+      remove_uprintable_paths "${lFILE_TMP}_binwalk_extracted/carve_recovered" || true
+      find "${lFILE_TMP}_binwalk_extracted" -path "*/carve_recovered/*" -type f -print0 2>/dev/null >"${lCARVE_LIST}"
+      lCARVE_COUNT="$(tr -cd '\0' <"${lCARVE_LIST}" | wc -c)"
+      lCARVE_COUNT="${lCARVE_COUNT// /}"
+      if [[ "${lCARVE_COUNT}" -gt 0 ]]; then
+        populate_p99_backend "${lCARVE_LIST}" "P60_deep_extractor" "${lCARVE_COUNT}" || true
+      fi
+      rm -f -- "${lCARVE_LIST}"
       if [[ -f "${lBINWALK_LOG_FILE}" ]]; then
         print_output "[+] Binwalk extraction output for ${lEXTRACTION_FILE_NAME}" "" "${lBINWALK_LOG_FILE}"
       fi

@@ -115,8 +115,8 @@ qcow_extractor() {
   find "${lEXTRACTION_DIR}" -xdev -maxdepth 1 -ls | tee -a "${LOG_FILE}"
   print_ln
 
-  write_csv_log "Extractor module" "Original file" "extracted file/dir" "file counter" "further details"
-  write_csv_log "Qemu QCOW filesystem extractor" "${lQCOW_PATH}" "${lEXTRACTION_DIR}" "${#lFILES_QCOW_ARR[@]}" "NA"
+  local lLOG_ARRAY_OUT=("EMBA module name=P23_qemu_qcow_mounter" "Extractor module=Qemu QCOW filesystem extractor" "Original file=${lQCOW_PATH}" "extracted file/dir=${lEXTRACTION_DIR}" "file counter=${#lFILES_QCOW_ARR[@]}" "further details=NA")
+  write_module_log_entry "both" "${lLOG_ARRAY_OUT[@]}"
 }
 
 ### DEPRECATED and replaced by 7z extractor
@@ -212,8 +212,8 @@ qcow_extractor_nbd_mnt() {
       done
       wait_for_pid "${lWAIT_PIDS_P99_ARR[@]}"
 
-      write_csv_log "Extractor module" "Original file" "extracted file/dir" "file counter" "further details"
-      write_csv_log "Qemu QCOW filesystem extractor" "${lQCOW_PATH_}" "${lEXTRACTION_DIR_FINAL}" "${#lFILES_QCOW_ARR[@]}" "NA"
+      local lLOG_ARRAY_OUT=("EMBA module name=P23_qemu_qcow_mounter" "Extractor module=Qemu QCOW filesystem extractor" "Original file=${lQCOW_PATH_}" "extracted file/dir=${lEXTRACTION_DIR_FINAL}" "file counter=${#lFILES_QCOW_ARR[@]}" "further details=NA")
+      write_module_log_entry "both" "${lLOG_ARRAY_OUT[@]}"
 
       print_output "[*] Unmounting ${ORANGE}${lTMP_QCOW_MOUNT}${NC} directory"
       umount "${lTMP_QCOW_MOUNT}"
@@ -232,7 +232,7 @@ copy_qemu_nbd() {
 
   print_output "[*] Copying ${ORANGE}${lSOURCE_CP}${NC} to firmware tmp directory (${ORANGE}${lDEST_CP}${NC})"
   mkdir -p -- "${lDEST_CP}" 2>/dev/null || true
-  cp -pri -- "${lSOURCE_CP}"/* "${lDEST_CP}" 2>/dev/null || true
+  cp -pRi -- "${lSOURCE_CP}"/* "${lDEST_CP}" 2>/dev/null || true
   print_ln
   print_output "[*] Using the following firmware directory (${ORANGE}${lDEST_CP}${NC}) as base directory:"
   find "${lDEST_CP}" -xdev -maxdepth 1 -ls | tee -a "${LOG_FILE}"

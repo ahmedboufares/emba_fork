@@ -68,7 +68,7 @@ ufs_extractor() {
   if mount -r -t ufs -o ufstype=ufs2 "${lUFS_PATH_}" "${lTMP_UFS_MOUNT}"; then
     print_output "[*] Copying ${ORANGE}${lTMP_UFS_MOUNT}${NC} to firmware tmp directory (${ORANGE}${lEXTRACTION_DIR_}${NC})"
     mkdir -p -- "${lEXTRACTION_DIR_}" 2>/dev/null || true
-    cp -pri -- "${lTMP_UFS_MOUNT}"/* "${lEXTRACTION_DIR_}" 2>/dev/null || true
+    cp -pRi -- "${lTMP_UFS_MOUNT}"/* "${lEXTRACTION_DIR_}" 2>/dev/null || true
     print_ln
     print_output "[*] Using the following firmware directory (${ORANGE}${lEXTRACTION_DIR_}${NC}) as base directory:"
     find "${lEXTRACTION_DIR_}" -xdev -maxdepth 1 -ls | tee -a "${LOG_FILE}"
@@ -86,8 +86,8 @@ ufs_extractor() {
     done
     wait_for_pid "${lWAIT_PIDS_P99_ARR[@]}"
 
-    write_csv_log "Extractor module" "Original file" "extracted file/dir" "file counter" "further details"
-    write_csv_log "UFS filesystem extractor" "${lUFS_PATH_}" "${lEXTRACTION_DIR_}" "${#lFILES_UFS_ARR[@]}" "NA"
+    local lLOG_ARRAY_OUT=("EMBA module name=P19_bsd_ufs_mounter" "Extractor module=UFS filesystem extractor" "Original file=${lUFS_PATH_}" "extracted file/dir=${lEXTRACTION_DIR_}" "file counter=${#lFILES_UFS_ARR[@]}" "further details=NA")
+    write_module_log_entry "both" "${lLOG_ARRAY_OUT[@]}"
     umount "${lTMP_UFS_MOUNT}" 2>/dev/null || true
 
     detect_root_dir_helper "${lEXTRACTION_DIR_}"

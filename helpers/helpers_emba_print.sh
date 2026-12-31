@@ -372,6 +372,82 @@ write_csv_log_to_path() {
   printf '%s\n' "${lCSV_LINE}" >>"${lCSV_LOG}" || true
 }
 
+# Universal module log writer - one call for csv and/or json
+# The input is one universal array with "key=value" entries, built like:
+#   local lLOG_ARRAY_OUT=("EMBA module name=S12_binary_protection" "Binary path=${lBINARY}")
+#   write_module_log_entry "both" "${lLOG_ARRAY_OUT[@]}"
+# csv:  the values (text after the first "=") are written as one row to LOG_DIR/csv_logs/<module_name>.csv
+#       entries without "=" are written as they are (e.g. an array with the csv header names)
+# json: the key=value entries are written via write_json_module_log_entry -> LOG_DIR/json_logs/<module_name>.json
+# $1: output format - csv, json or both
+# $@: the entries of the universal array
+write_module_log_entry() {
+  local lLOG_FORMAT="${1:-both}"
+  shift || true
+  local lLOG_ITEMS_ARR=("$@")
+  local lCSV_LOG="${LOG_FILE_NAME/\.txt/\.csv}"
+  lCSV_LOG="${CSV_DIR}""/""${lCSV_LOG}"
+
+  if [[ "${lLOG_FORMAT}" != "csv" && "${lLOG_FORMAT}" != "json" && "${lLOG_FORMAT}" != "both" ]]; then
+    print_error "[-] WARNING: Unknown log format ${lLOG_FORMAT} - use csv, json or both"
+    return
+  fi
+  if [[ "${#lLOG_ITEMS_ARR[@]}" -eq 0 ]]; then
+    print_error "[-] WARNING: write_module_log_entry called without log entries"
+    return
+  fi
+
+  if [[ "${lLOG_FORMAT}" != "json" ]]; then
+    # "${arr[@]#*=}" strips the key from every entry #
+    if ! [[ -s "${lCSV_LOG}" ]]; then
+      # "${arr[@]%%=*}" keeps only the key of every entry
+      write_csv_log "${lLOG_ITEMS_ARR[@]%%=*}"
+    fi
+    write_csv_log "${lLOG_ITEMS_ARR[@]#*=}"
+  fi
+  if [[ "${lLOG_FORMAT}" != "csv" ]]; then
+    write_json_module_log_entry "${lLOG_ITEMS_ARR[@]}"
+  fi
+}
+
+# Universal module log writer - one call for csv and/or json
+# The input is one universal array with "key=value" entries, built like:
+#   local lLOG_ARRAY_OUT=("EMBA module name=S12_binary_protection" "Binary path=${lBINARY}")
+#   write_module_log_entry "both" "${lLOG_ARRAY_OUT[@]}"
+# csv:  the values (text after the first "=") are written as one row to LOG_DIR/csv_logs/<module_name>.csv
+#       entries without "=" are written as they are (e.g. an array with the csv header names)
+# json: the key=value entries are written via write_json_module_log_entry -> LOG_DIR/json_logs/<module_name>.json
+# $1: output format - csv, json or both
+# $@: the entries of the universal array
+write_module_log_entry() {
+  local lLOG_FORMAT="${1:-both}"
+  shift || true
+  local lLOG_ITEMS_ARR=("$@")
+  local lCSV_LOG="${LOG_FILE_NAME/\.txt/\.csv}"
+  lCSV_LOG="${CSV_DIR}""/""${lCSV_LOG}"
+
+  if [[ "${lLOG_FORMAT}" != "csv" && "${lLOG_FORMAT}" != "json" && "${lLOG_FORMAT}" != "both" ]]; then
+    print_error "[-] WARNING: Unknown log format ${lLOG_FORMAT} - use csv, json or both"
+    return
+  fi
+  if [[ "${#lLOG_ITEMS_ARR[@]}" -eq 0 ]]; then
+    print_error "[-] WARNING: write_module_log_entry called without log entries"
+    return
+  fi
+
+  if [[ "${lLOG_FORMAT}" != "json" ]]; then
+    # "${arr[@]#*=}" strips the key from every entry #
+    if ! [[ -s "${lCSV_LOG}" ]]; then
+      # "${arr[@]%%=*}" keeps only the key of every entry
+      write_csv_log "${lLOG_ITEMS_ARR[@]%%=*}"
+    fi
+    write_csv_log "${lLOG_ITEMS_ARR[@]#*=}"
+  fi
+  if [[ "${lLOG_FORMAT}" != "csv" ]]; then
+    write_json_module_log_entry "${lLOG_ITEMS_ARR[@]}"
+  fi
+}
+
 # For generating json log file in LOG_DIR/json_logs/<module_name>.json
 # Usually this is the json equivalent to the write_csv_log
 # We write to tmp files which we put together via write_json_module_log(), which is automatically called in module_end_log()
@@ -399,14 +475,16 @@ write_json_module_log() {
   fi
 
   local lJSON_LOG="${JSON_DIR}/${LOG_FILE_NAME/\.txt/\.tmp}"
-  local lCOMP_FILE_ID=0
+  local lCOMP_FILE=""
+  local lSEPARATOR=""
 
   echo -n "[" >"${lJSON_LOG}"
-  for lCOMP_FILE_ID in "${!lJSON_TMP_FILES_ARR[@]}"; do
-    local lCOMP_FILE="${lJSON_TMP_FILES_ARR["${lCOMP_FILE_ID}"]}"
+  for lCOMP_FILE in "${lJSON_TMP_FILES_ARR[@]}"; do
     if [[ -s "${lCOMP_FILE}" ]]; then
       if (json_pp <"${lCOMP_FILE}" &>/dev/null); then
+        printf '%s' "${lSEPARATOR}" >>"${lJSON_LOG}"
         cat "${lCOMP_FILE}" >>"${lJSON_LOG}"
+        lSEPARATOR=","
       else
         print_error "[-] WARNING: JSON entry ${lCOMP_FILE} failed to validate with json_pp"
         cat "${lCOMP_FILE}" >>"${LOG_DIR}/emba_error.log"
@@ -415,9 +493,6 @@ write_json_module_log() {
     else
       print_error "[-] WARNING: JSON entry ${lCOMP_FILE} failed to decode"
       continue
-    fi
-    if [[ $((lCOMP_FILE_ID + 1)) -lt "${#lJSON_TMP_FILES_ARR[@]}" ]]; then
-      echo -n "," >>"${lJSON_LOG}"
     fi
   done
   echo -n "]" >>"${lJSON_LOG}"
@@ -1042,4 +1117,42 @@ show_runtime() {
 print_date() {
   local LANG=""
   LANG=en date
+}
+
+sanitize_kernel_config() {
+  local lINPUT_CONFIG="${1:-}"
+  local lOUTPUT_CONFIG="${2:-}"
+
+  if ! [[ -f "${lINPUT_CONFIG}" ]]; then
+    print_output "[-] Invalid config file for sanitization: ${lINPUT_CONFIG}" "no_log"
+    return 1
+  fi
+
+  # Remove lines containing dangerous shell constructs
+  # Pattern matches: $(...), ${...}, `...`
+  # shellcheck disable=SC2016
+  grep -vE '\$\([^)]+\)|\$\{[^}]+\}|`[^`]+`' "${lINPUT_CONFIG}" >"${lOUTPUT_CONFIG}" 2>/dev/null
+  local lGREP_EXIT=$?
+  [[ ${lGREP_EXIT} -eq 0 || ${lGREP_EXIT} -eq 1 ]] || return 1
+
+  local lORIGINAL_LINES=""
+  local lSANITIZED_LINES=""
+  lORIGINAL_LINES="$(wc -l <"${lINPUT_CONFIG}")"
+  lSANITIZED_LINES="$(wc -l <"${lOUTPUT_CONFIG}")"
+
+  if [[ "${lORIGINAL_LINES}" -ne "${lSANITIZED_LINES}" ]]; then
+    local lREMOVED=""
+    lREMOVED="$((lORIGINAL_LINES - lSANITIZED_LINES))"
+    print_output "[!] Removed ${lREMOVED} lines with potential shell injection from kernel config" "no_log"
+  fi
+}
+
+sanitize_shell_input() {
+  local lINPUT="${1:-}"
+  local lADDITIONAL_WHITE_LIST_CHARACTERS="${2:-}"
+
+  # Remove all dangerous shell metacharacters and non-printable characters
+  # Allow: alphanumeric, underscore, hyphen, dot, colon, slash only
+  # Use tr to filter entire input stream including newlines
+  printf '%s' "${lINPUT}" | tr -cd "a-zA-Z0-9_./:${lADDITIONAL_WHITE_LIST_CHARACTERS}-"
 }

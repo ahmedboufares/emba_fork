@@ -19,7 +19,7 @@
 set_defaults() {
   # if this is a release version set RELEASE to 1, add a banner to config/banner and name the banner with the version details
   export RELEASE=1
-  export EMBA_VERSION="2.0.5"
+  export EMBA_VERSION="2.0.6"
 
   export CLEANED=0 # used for the final cleaner function for not running it multiple times
   export STRICT_MODE=0
@@ -181,6 +181,12 @@ set_defaults() {
   # usually we test firmware that is already out in the field
   # if this changes this option can be adjusted in the scanning profile
   export SBOM_LIFECYCLE_PHASE="operations"
+
+  # F17 - enabled by default, can be disabled via scanning profile (set to 0):
+  # search the CVEs of all versions merged into one SBOM component, not only of the version kept
+  export F17_CHECK_ADDITIONAL_VERSIONS=1
+  # search the Internal Name of a Windows executable when its Product Name finds no CVE
+  export F17_INTERNAL_NAME_FALLBACK=1
 
   # binary dependency map - disabled by default, can be adjusted via scanning profile
   export EMBA_MAP_GENERATOR=0

@@ -92,7 +92,7 @@ S115_usermode_emulator() {
       local lDIR=""
       lDIR=$(pwd)
       # shellcheck disable=SC2016
-      mapfile -t lBIN_EMU_TMP_ARR < <(cd "${R_PATH}" && find . -xdev -ignore_readdir_race -type f ! \( -name "*.ko" -o -name "*.so" -o -name "*.raw" \) -print0 | xargs -r -0 -P 16 -n 1 sh -c 'file "$1" 2>/dev/null | grep "ELF.*executable\|ELF.*shared\ object" | grep -v "version\ .\ (FreeBSD)" | cut -d: -f1 2>/dev/null' _ && cd "${lDIR}" || exit)
+      mapfile -t lBIN_EMU_TMP_ARR < <(cd "${R_PATH}" && find . -xdev -ignore_readdir_race -type f ! \( -name "*.ko" -o -name "*.so" -o -name "*.raw" \) -print0 | xargs -r -0 -P 16 -n 1 sh -c 'file -- "$1" 2>/dev/null | grep "ELF.*executable\|ELF.*shared\ object" | grep -v "version\ .\ (FreeBSD)" | cut -d: -f1 2>/dev/null' _ && cd "${lDIR}" || exit)
       # we re-create the lBIN_EMU_ARR array with all unique binaries for every root directory
       # as we have all tested MD5s in lMD5_DONE_INT_ARR (for all root dirs) we test every bin only once
       lBIN_EMU_ARR=()
@@ -269,7 +269,7 @@ copy_firmware() {
 
   if [[ "${lFREE_SPACE}" -gt "${lNEEDED_SPACE}" ]]; then
     print_output "[*] Create a firmware backup for emulation ..."
-    cp -pri -- "${EMULATION_PATH_BASE}" "${LOG_PATH_MODULE}/firmware" 2>/dev/null
+    cp -pRi -- "${EMULATION_PATH_BASE}" "${LOG_PATH_MODULE}/firmware" 2>/dev/null
     EMULATION_PATH_BASE="${LOG_PATH_MODULE}"/firmware
     print_output "[*] Firmware backup for emulation created in ${ORANGE}${EMULATION_PATH_BASE}${NC}"
   else
@@ -300,24 +300,36 @@ setup_chroot() {
 prepare_emulator() {
   local lR_PATH="${1:-}"
   local lEMULATOR="${2:-}"
+  local lHOST_EMULATOR=""
+  local lEMU_TARGET="${lR_PATH}/${lEMULATOR}"
 
-  if [[ ! -e "${lR_PATH}""/""${lEMULATOR}" ]]; then
+  lHOST_EMULATOR="$(command -v "${lEMULATOR}" || true)"
+  if [[ -z "${lHOST_EMULATOR}" || ! -x "${lHOST_EMULATOR}" ]]; then
+    print_ln "no_log"
+    print_output "[!] Is the qemu package installed?"
+    print_output "$(indent "We can't find it!")"
+    print_output "$(indent "$(red "Terminating Emulation module now.\\n")")"
+    module_end_log S115_usermode_emulator 0
+    exit 1
+  fi
+
+  # Never trust an emulator binary or symlink pre-existing inside the firmware rootfs (CWE-426).
+  if [[ -L "${lEMU_TARGET}" || ! -f "${lEMU_TARGET}" ]] || ! cmp -s -- "${lHOST_EMULATOR}" "${lEMU_TARGET}"; then
 
     sub_module_title "Preparation phase"
 
     print_output "[*] Preparing the environment for usermode emulation"
-    if ! command -v "${lEMULATOR}" >/dev/null; then
-      print_ln "no_log"
-      print_output "[!] Is the qemu package installed?"
-      print_output "$(indent "We can't find it!")"
-      print_output "$(indent "$(red "Terminating Emulation module now.\\n")")"
-      exit 1
-    else
-      cp "$(command -v "${lEMULATOR}")" "${lR_PATH}" || {
-        print_output "[-] Issues in copy emulator process for emulator ${lEMULATOR}"
+    if [[ -e "${lEMU_TARGET}" || -L "${lEMU_TARGET}" ]]; then
+      print_output "[*] Removing untrusted or mismatched emulator binary at ${ORANGE}${lEMU_TARGET}${NC}"
+      rm -rf -- "${lEMU_TARGET}" || {
+        print_output "[-] Issues removing untrusted emulator ${lEMU_TARGET}"
         return
       }
     fi
+    cp -- "${lHOST_EMULATOR}" "${lEMU_TARGET}" || {
+      print_output "[-] Issues in copy emulator process for emulator ${lEMULATOR}"
+      return
+    }
 
     if ! [[ -d "${lR_PATH}""/proc" ]]; then
       mkdir -- "${lR_PATH}""/proc" 2>/dev/null || true
@@ -540,6 +552,8 @@ emulate_strace_run() {
   local lFILENAME_MISSING=""
   local lPATH_MISSING=""
   local lFILENAME_FOUND=""
+  local lROOT_DIR=""
+  local lTARGET_DIR=""
 
   write_log "\\n-----------------------------------------------------------------\\n" "${lLOG_FILE_STRACER}"
 
@@ -598,6 +612,19 @@ emulate_strace_run() {
         write_log "[*] Trying to identify this missing file: ${ORANGE}${lFILENAME_MISSING}${NC}" "${lLOG_FILE_STRACER}"
         lPATH_MISSING=$(dirname "${MISSING_AREA}")
 
+        # the path comes from the emulated binary: refuse ../ segments and any directory that resolves
+        # (also through symlinks in the firmware root) outside of the emulation root
+        if [[ "/${MISSING_AREA}/" == *"/../"* ]]; then
+          write_log "[-] Ignoring missing area with ../ segments: ${ORANGE}${MISSING_AREA}${NC}" "${lLOG_FILE_STRACER}"
+          continue
+        fi
+        lROOT_DIR=$(realpath -m -- "${R_PATH}")
+        lTARGET_DIR=$(realpath -m -- "${lROOT_DIR}/${lPATH_MISSING}")
+        if [[ "${lTARGET_DIR}" != "${lROOT_DIR}" && "${lTARGET_DIR}" != "${lROOT_DIR}/"* ]]; then
+          write_log "[-] Ignoring missing area outside of the emulation root: ${ORANGE}${MISSING_AREA}${NC}" "${lLOG_FILE_STRACER}"
+          continue
+        fi
+
         lFILENAME_FOUND=$(find "${EMULATION_PATH_BASE}" -xdev -ignore_readdir_race -name "${lFILENAME_MISSING}" 2>/dev/null | sort -u | head -1 || true)
         if [[ "${lFILENAME_FOUND}" == *"/proc/"* || "${lFILENAME_FOUND}" == *"/sys/"* || "${lFILENAME_FOUND}" == *"/dev/"* ]]; then
           continue
@@ -606,17 +633,17 @@ emulate_strace_run() {
           write_log "[*] Possible matching file found: ${ORANGE}${lFILENAME_FOUND}${NC}" "${lLOG_FILE_STRACER}"
         fi
 
-        if [[ ! -d "${R_PATH}""${lPATH_MISSING}" ]]; then
-          write_log "[*] Creating directory ${ORANGE}${R_PATH}${lPATH_MISSING}${NC}" "${lLOG_FILE_STRACER}"
-          mkdir -p -- "${R_PATH}""${lPATH_MISSING}" 2>/dev/null || true
+        if [[ ! -d "${lTARGET_DIR}" ]]; then
+          write_log "[*] Creating directory ${ORANGE}${lTARGET_DIR}${NC}" "${lLOG_FILE_STRACER}"
+          mkdir -p -- "${lTARGET_DIR}" 2>/dev/null || true
           # continue
         fi
         if [[ -n "${lFILENAME_FOUND}" ]]; then
-          write_log "[*] Copy file ${ORANGE}${lFILENAME_FOUND}${NC} to ${ORANGE}${R_PATH}${lPATH_MISSING}/${NC}" "${lLOG_FILE_STRACER}"
+          write_log "[*] Copy file ${ORANGE}${lFILENAME_FOUND}${NC} to ${ORANGE}${lTARGET_DIR}/${NC}" "${lLOG_FILE_STRACER}"
           local lOUTPUT=""
           lOUTPUT=$(file -b "${lFILENAME_FOUND}")
           if [[ "${lOUTPUT}" != *"(named pipe)" ]]; then
-            cp -L -- "${lFILENAME_FOUND}" "${R_PATH}${lPATH_MISSING}" 2>/dev/null || true
+            cp -L -- "${lFILENAME_FOUND}" "${lTARGET_DIR}" 2>/dev/null || true
           fi
           continue
         else
@@ -761,7 +788,7 @@ check_disk_space_emu() {
   local lKILL_PROC_NAME=""
 
   # shellcheck disable=SC2016
-  mapfile -t lCRITICAL_FILES_ARR < <(find "${LOG_PATH_MODULE}" -xdev -maxdepth 1 -type f -size +"${QEMU_KILL_SIZE}" -print0 2>/dev/null | xargs -r -0 -P 16 -n 1 sh -c 'basename -s .txt "$1" 2>/dev/null' _ || true)
+  mapfile -t lCRITICAL_FILES_ARR < <(find "${LOG_PATH_MODULE}" -xdev -maxdepth 1 -type f -size +"${QEMU_KILL_SIZE}" -print0 2>/dev/null | xargs -r -0 -P 16 -n 1 sh -c 'basename -s .txt -- "$1" 2>/dev/null' _ || true)
   for lKILL_PROC_NAME in "${lCRITICAL_FILES_ARR[@]}"; do
     lKILL_PROC_NAME="${lKILL_PROC_NAME/qemu_tmp_/}"
     lKILL_PROC_NAME="${lKILL_PROC_NAME/qemu_initx_/}"
