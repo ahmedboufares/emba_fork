@@ -7,6 +7,9 @@
       "GPL-3.0-only",
       "mit"
    ],
+   "links":[
+      "https://man.archlinux.org/man/batctl.8.en"   
+   ],
    "grep_commands": [
       "^batctl\\ 20[0-9]+\\.[0-9]+\\.[0-9]+$"
    ],
